@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Lobby } from "../../src/client/Lobby.ts";
 import { Room } from "../../src/client/Room.ts";
 import { ServerClient } from "../../src/client/ServerClient.ts";
-import { fakeSockets, ManualTimer } from "../../src/testing/index.ts";
+import { Nearby } from "../../src/direct/Nearby.ts";
+import { fakeSockets, idle, ManualTimer, MeetingPlace } from "../../src/testing/index.ts";
 import { defineScreens, type EnterDetail, type InviteScreen, type LobbyScreen, type RoomScreen } from "../../src/ui/index.ts";
 import type { GameInTheLobby, RoomView } from "../../src/wire.ts";
 
@@ -187,6 +188,42 @@ describe("The invite screen", () => {
         await drawn();
         expect(codes).toEqual(["K7QM-2XP9"]);
         expect(screen.shadowRoot!.querySelector("[role=alert]")?.textContent).toBe("That is not a game's code.");
+        screen.remove();
+    });
+
+    it("lists the games on the player's network, and joins one with a click as though its code were typed", async () => {
+        const place = new MeetingPlace();
+        const anna = new Nearby(place.network, async () => ["203.0.113.7"]);
+        const ben = new Nearby(place.network, async () => ["203.0.113.7"]);
+        const screen = document.createElement("lk-invite") as InviteScreen;
+        screen.nearby = ben;
+        document.body.append(screen);
+        ben.start();
+        await drawn();
+        expect(text(screen)).toContain("Looking for games on your network…");
+        anna.start();
+        anna.announce({ code: "K7QM-2XP9", host: "Anna" });
+        for (let pass = 0; pass < 20; pass++) await idle();
+        await drawn();
+        expect([...screen.shadowRoot!.querySelectorAll("[part=nearby-game]")].map(game => game.textContent)).toEqual(["Anna's gameK7QM-2XP9Join the game"]);
+        const codes: string[] = [];
+        screen.addEventListener("lk-join-code", event => codes.push((event as CustomEvent<{ code: string }>).detail.code));
+        screen.shadowRoot!.querySelector<HTMLButtonElement>("[part=nearby-game] button")!.click();
+        expect(codes).toEqual(["K7QM-2XP9"]);
+        expect(screen.shadowRoot!.querySelector("form")).not.toBeNull();
+        screen.remove();
+    });
+
+    it("lists nothing nearby where no game can be found from here, and keeps asking for a code", async () => {
+        const ben = new Nearby(new MeetingPlace().network, async () => []);
+        const screen = document.createElement("lk-invite") as InviteScreen;
+        screen.nearby = ben;
+        document.body.append(screen);
+        ben.start();
+        await drawn();
+        await drawn();
+        expect(text(screen)).not.toContain("network");
+        expect(screen.shadowRoot!.querySelector("input")).not.toBeNull();
         screen.remove();
     });
 });

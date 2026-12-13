@@ -48,6 +48,9 @@ export interface InviteScreenTexts {
     readonly codePlaceholder: string;
     readonly join: string;
     readonly notACode: string;
+    readonly nearby: string;
+    readonly lookingNearby: string;
+    readonly nearbyGame: (host: string) => string;
 }
 
 export const LOBBY_SCREEN_TEXTS: LobbyScreenTexts = {
@@ -96,4 +99,7 @@ export const INVITE_SCREEN_TEXTS: InviteScreenTexts = {
     codePlaceholder: "ABCD-EFGH",
     join: "Join the game",
     notACode: "That is not a game's code.",
+    nearby: "Games on your network",
+    lookingNearby: "Looking for games on your network…",
+    nearbyGame: host => `${host}'s game`,
 };

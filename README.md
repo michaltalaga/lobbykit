@@ -109,6 +109,32 @@ session (`host`), not a constant, so moving the host to another seat (host migra
 `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (a Cloudflare Realtime TURN key, kept as secrets), `/api/turn` mints credentials that last a few
 hours. The page passes them on as `iceServers`. The key itself never reaches the page.
 
+### Games on the same network
+
+A friend on the same network can pick the game from a list instead of typing its code:
+
+```ts
+import { Nearby, trysteroNetwork } from "lobbykit/direct";
+
+const nearby = new Nearby(trysteroNetwork({ appId: "mygame/direct", unreliable: false }));
+nearby.start();
+
+// The creator, if they choose: their game, told while it has a free seat.
+room.onRoom(view => nearby.announce(view.status === "open" && view.seats.includes(null) ? { code: game.code, host: "Anna" } : null));
+
+// The friend: nearby.games, or listed by <lk-invite> above its field for a code. A click there is told as `lk-join-code`, as a code typed is.
+invite.nearby = nearby;
+```
+
+A page cannot see its local network: it has no broadcast and no mDNS, and the browser hides its local addresses. So "the same network"
+means seen from the same public address. Each browser asks public STUN servers how it is seen (`publicAddresses`). The browsers behind
+one router share its IPv4 address. Under IPv6 they share their network's first 64 bits. The browsers that share an address meet at a
+meeting named after it (`neighbourhoodOf`), on the same relays as direct games, and the creator's browser tells the others its game there.
+
+That is not the same as one room. On a mobile network or a campus, strangers can share an address too, and the code goes with the game,
+so anybody seen from that address can join it. Announcing is the creator's choice. It still needs the internet, for the STUN servers and
+the relays. Where STUN is blocked, nothing is listed (`trouble`: `"noAddress"`) and the code is typed as before.
+
 ## Rules
 
 A room's rules (`RoomRules`) are a value: how many `seats` it has, the steps of the game's own between Ready and playing (`phases`), how a
