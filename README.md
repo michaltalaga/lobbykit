@@ -173,12 +173,18 @@ This type-checks the browser side and the server side separately (their runtimes
 npm 11.5 crashes resolving vitest's optional peers; `.npmrc` sets `legacy-peer-deps` until it is fixed.
 
 CI (`.github/workflows/ci.yml`) runs the same check on every pull request and every push to `main`, then builds and packs the package.
+What passes on `main` goes to the branch `live` (below).
 
 ## Releasing
 
-Every change to what lobbykit ships that reaches `main` is released to npm once CI has passed on it, and nothing is done by hand.
+There are two branches. Work goes into `main`; `live` holds what has passed CI on `main`, and is what gets released. Every move of `live`
+releases what changed of what lobbykit ships, and nothing is done by hand.
 
-- **When.** The end of CI's run on `main` starts `release.yml`. It releases `main`'s newest commit if anything shipped changed since the last
+- **`live`.** When CI passes on a push to `main`, its last job moves `live` to that commit: forwards only, never by force (the first run
+  makes the branch). If `live` holds commits that `main` doesn't, it fails and says so: bring them into `main`, or move `live` back by hand.
+  Nothing else should push to `live`; a rule that only GitHub Actions may push to it, and never by force, keeps it so.
+- **When.** The end of CI's run on `main` starts `release.yml` (by hand: Actions → Release → Run workflow, on `live`). It releases what
+  `live` holds, once CI has passed on it, if anything shipped changed since the last
   release (`scripts/ci/versions.mjs`): the sources, the build's scripts and configuration, `package.json` and its lock file, this README,
   the licence or `version.txt`. A change to the tests, CI or the type-checking alone releases nothing.
 - **As which version.** The two numbers in `version.txt` and the next patch after the last release: `0.1` gives 0.1.1, then 0.1.2, and so on.

@@ -1,10 +1,11 @@
 name: Release
 
-# Every change to what lobbykit ships that reaches main is released to npm, and nothing is done by hand. Each time CI's run on main ends,
-# this starts (a push made with a run's own token starts no workflow, but the end of a run does), and releases main's newest commit, once CI
-# has passed on it: as the next patch of the two numbers in version.txt, if anything shipped changed since the last release
-# (scripts/ci/versions.mjs). It checks nothing again: CI did. The commit is tagged first, v1.2.3, then built with that version and published.
-# By hand: Actions → Release → Run workflow, on main.
+# Every move of the branch live releases what changed of what lobbykit ships, and nothing is done by hand. CI's last job moves live to what
+# passed on main, and this starts when CI's run on main has ended: a push made with a run's own token starts no workflow, but the end of a
+# run does. Started so, this file runs as main has it. By hand: Actions → Release → Run workflow, on live. Started either way, it releases
+# what live holds and nothing else, once CI has passed on it: as the next patch of the two numbers in version.txt, if anything shipped
+# changed since the last release (scripts/ci/versions.mjs). It checks nothing again: CI did. The commit is tagged first, v1.2.3, then built
+# with that version and published.
 #
 # Publishing is trusted: npm takes GitHub's word for which repository and workflow this is, and hands the run a key that lasts minutes. No
 # key to npm is kept here. What the maintainer sets up once on npmjs.com is in README.md, "Releasing".
@@ -13,7 +14,7 @@ name: Release
 # commit tagged, and releases nothing.
 
 on:
-  # Each end of CI's run on main, whatever its conclusion: what main holds is what is released, and only once CI passed on it.
+  # Each end of CI's run on main, whatever its conclusion: what live holds is what is released, so any of them will do.
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -24,7 +25,7 @@ permissions:
   contents: read
 
 # One release at a time, never cancelled halfway through publishing. Of the runs started while one goes, the newest alone waits for it, and
-# GitHub drops the others: nothing is lost, since it releases what main holds when it starts.
+# GitHub drops the others: nothing is lost, since it releases what live holds when it starts.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -41,19 +42,18 @@ jobs:
       commit: ${{ steps.passed.outputs.commit }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      - name: From main alone
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+      - name: From live alone
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/live'
         run: |
-          echo "::error::A release is of the branch main alone: run it on main."
+          echo "::error::A release is of the branch live alone: run it on live."
           exit 1
-      # Main, with the whole history and every tag: the last release, and what changed since.
+      # Live, with the whole history and every tag: the last release, and what changed since.
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: live
           fetch-depth: 0
-      # Only main's newest commit is released, and only once CI passed on it. Started by the end of CI's run on that commit, as it mostly is,
-      # the release has that run's conclusion. Otherwise it asks GitHub for it, and where that run hasn't ended yet, its end releases main.
-      # A run of CI on an older commit of main releases nothing of it: main's newest commit holds its changes, and CI's run on it releases them.
+      # Only a commit CI passed is released. Started by the end of CI's run on live's commit, as it mostly is, the release has that run's
+      # conclusion. Otherwise it asks GitHub for it, and where that run hasn't ended yet, its end releases live.
       - name: Passed by CI
         id: passed
         env:
@@ -69,20 +69,20 @@ jobs:
           else
             found=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$commit" --limit 1 --json databaseId,status,conclusion --jq '.[0] // empty | "\(.databaseId) \(.status) \(.conclusion)"')
             if [ -z "$found" ]; then
-              echo "::error::CI never ran on $commit, main's newest commit, and only a commit CI passed is released."
+              echo "::error::CI never ran on $commit, live's commit, and only a commit CI passed is released."
               exit 1
             fi
             read -r run status conclusion <<< "$found"
           fi
           if [ "$status" != completed ]; then
-            echo "CI's run on $commit, main's newest commit, hasn't ended, and its end releases it: https://github.com/$REPO/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "CI's run on $commit, live's commit, hasn't ended, and its end releases it: https://github.com/$REPO/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if [ "$conclusion" != success ]; then
-            echo "::error::CI didn't pass on $commit, main's newest commit ($conclusion): https://github.com/$REPO/actions/runs/$run"
+            echo "::error::CI didn't pass on $commit, live's commit ($conclusion): https://github.com/$REPO/actions/runs/$run"
             exit 1
           fi
-          echo "CI passed on $commit, main's newest commit: https://github.com/$REPO/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "CI passed on $commit, live's commit: https://github.com/$REPO/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         if: steps.passed.outputs.commit != ''

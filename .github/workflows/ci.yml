@@ -2,7 +2,7 @@ name: CI
 
 # Every pull request and every push to main: lobbykit type-checked (the browser side and the server side apart), its tests run (the room's
 # core, direct games, the screens in jsdom, the server in Cloudflare's own runtime, and the release's version script), then built and packed
-# as npm would publish it. The end of a run on main starts the release (release.yml), which publishes what changed once this has passed.
+# as npm would publish it. What passes on main goes live (the last job), and the end of the run starts its release (release.yml).
 
 on:
   push:
@@ -34,3 +34,42 @@ jobs:
       - run: npm run build
       # What npm would publish: the files and their sizes, in the run's log.
       - run: npm pack --dry-run
+
+  # The branch live holds what has passed on main, and only this job moves it. Once the run has ended, release.yml releases live. A new job
+  # that should hold a release back is added here twice: to `needs`, and to the condition.
+  live:
+    name: Move live
+    needs: [check]
+    # The check passed. Any other way of not running (cancelled, out of time) does not count.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Move the branch live to this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        # Forwards only, and never by force: an older commit, checked again, leaves a newer one live.
+        run: |
+          if ! gh api "repos/$REPO/branches/live" --silent 2> error.txt; then
+            grep -q "HTTP 404" error.txt || { cat error.txt; exit 1; }
+            gh api "repos/$REPO/git/refs" -f ref=refs/heads/live -f sha="$COMMIT" --silent
+            echo "The branch live is new, at $COMMIT." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
+          standing=$(gh api "repos/$REPO/compare/live...$COMMIT?per_page=1" --jq .status)
+          case "$standing" in
+            ahead)
+              gh api -X PATCH "repos/$REPO/git/refs/heads/live" -f sha="$COMMIT" -F force=false --silent
+              echo "live is now at $COMMIT." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            identical)
+              echo "live is at $COMMIT already." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            behind)
+              echo "live holds $COMMIT already, and newer commits." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "::error::live holds commits that main does not, so it was not moved. Bring them into main, or move live back by hand (README.md, \"Releasing\")."
+              exit 1 ;;
+          esac
