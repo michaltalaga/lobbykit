@@ -34,6 +34,8 @@ jobs:
       - run: npm run build
       # What npm would publish: the files and their sizes, in the run's log.
       - run: npm pack --dry-run
+      # Its source maps point only at what it publishes too.
+      - run: node scripts/ci/packed-maps.mjs
 
   # The branch live holds what has passed on main, and only this job moves it. Once the run has ended, release.yml releases live. A new job
   # that should hold a release back is added here twice: to `needs`, and to the condition.
