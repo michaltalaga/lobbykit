@@ -1,0 +1,11 @@
+{
+  // The server's part, as Cloudflare's runtime (workerd) runs it, with its tests: the runtime's own types, no browser's.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023"],
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"],
+    "noEmit": true
+  },
+  "include": ["src/server", "test/server"],
+  "exclude": ["test/server/vitest.config.ts"]
+}

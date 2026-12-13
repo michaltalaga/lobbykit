@@ -1,0 +1,15 @@
+{
+  // The server's part, published: JavaScript and its types, into dist/server/ (and what it shares with the rest, written alike).
+  "extends": "./tsconfig.server.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["src/server"],
+  "exclude": ["src/**/*.test.ts"]
+}

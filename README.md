@@ -1,0 +1,176 @@
+# lobbykit
+
+The multiplayer around a web game's match: who you are, a lobby, rooms with seats, a choice and Ready for each seat, watching, invite
+codes and links, rejoining. The room is kept by a Cloudflare Durable Object, or by the browser of a direct game's creator, with WebRTC
+browser to browser. When the game starts, lobbykit hands it a **session**: the seats, which seat is host, and a transport with two lanes,
+reliable and ordered, or unreliable and unordered. The game plays the match itself.
+
+It is written for two kinds of game and no more: turn-based lockstep games, where only the players' answers cross the wire, and real-time
+games where one browser is host. It reads nothing of a game's own. A seat's choice is a value it keeps and hands back, and whatever else a
+room needs is the game's **rules**, given as hooks.
+
+- `lobbykit`: the client, with no UI and no framework. `ServerClient`, `Lobby`, `Room` (state, events and the session), `Connection`
+  (a WebSocket that reconnects), identity (`typedName`), text stores and the room's core (`RoomCore`).
+- `lobbykit/direct`: direct games. `BrowserHost` keeps the room in its creator's browser; the friend reaches it through `GuestLine`.
+  Invite codes, the games a browser keeps (`DirectGames`) and Trystero over Nostr behind `PeerNetwork` (`trysteroNetwork`) are here too.
+- `lobbykit/server`: the Worker's handler and the two Durable Object classes a game's Worker re-exports (`multiplayerServer`).
+- `lobbykit/ui`: optional default screens as Web Components, `<lk-lobby>`, `<lk-room>` and `<lk-invite>`.
+- `lobbykit/testing`: an in-memory meeting place and room, a fake WebSocket and a timer driven by hand.
+- `dist/browser/lobbykit.js` and `dist/browser/lobbykit-ui.js`: bundled ES modules for a page with no build step.
+
+Trystero is loaded only when a direct game starts, so a game that plays only through the server never fetches it.
+
+## A game through the server
+
+The Worker:
+
+```ts
+import { multiplayerServer } from "lobbykit/server";
+
+const server = multiplayerServer<Env>({
+    games: { mygame: { rules: { seats: 2 } } },
+    lobbies: env => env.LOBBY,
+    rooms: env => env.ROOM,
+});
+
+export class Lobby extends server.Lobby {}
+export class Room extends server.Room {}
+export default { fetch: async (request: Request, env: Env) => await server.fetch(request, env) ?? env.ASSETS.fetch(request) };
+```
+
+`wrangler.jsonc` binds `LOBBY` and `ROOM` to the classes `Lobby` and `Room` (both `new_sqlite_classes`) and sets `IDENTITY`. With
+`"name"`, a player is the name the page types; with `"access"`, the email Cloudflare Access signed in, with `ACCESS_TEAM_DOMAIN` and
+`ACCESS_AUD`. `ADMIN_EMAILS` names the admins. The server's routes are:
+
+| Route | What it does |
+| --- | --- |
+| `GET`/`PUT /api/me` | Who you are, and the name you play under. |
+| `POST /api/games {build, game?}` | Creates a room with you in its first seat. |
+| `GET /api/lobby?game=` | WebSocket: the rooms listed, as they change. |
+| `GET /api/rooms/:id?build=…&join=1` / `&watch=1` | WebSocket: a room. |
+| `GET /api/turn` | Short-lived TURN credentials, where the Worker holds a key. |
+| `GET /api/admin/games`, `POST /api/admin/games/:id/close` | For admins only. |
+
+The game's own routes go in `routes`. Each game has its own rooms and lobby, and players are rate-limited (`limits`).
+
+A room set up on one `build` asks a table on another to update. The build is the game's id plus its protocol version, or whatever the
+game counts as "the same version". A game's records are hooks, not lobbykit's: `ended(room, log, env)` keeps them,
+`live(room, log, connected)` shows a game in the admin's view while it is played, and `endedList(env, search)` lists the games that ended.
+
+The page:
+
+```ts
+import { browserSockets, Lobby, realTime, Room, ServerClient, typedName, browserTexts, tabTexts } from "lobbykit";
+
+const identity = typedName({ key: "mygame.name", given: new URLSearchParams(location.search).get("devUser"), tab: tabTexts(), browser: browserTexts() });
+const server = new ServerClient({ origin: location.origin, game: "mygame", fetch: (...call) => fetch(...call), sockets: browserSockets, timer: realTime, identity });
+const lobby = new Lobby(server);
+lobby.subscribe(() => draw(lobby));
+await lobby.start();
+
+const id = await lobby.createRoom("mygame@1");
+const room = new Room((heard, opened) => server.room(id!, "seat", "mygame@1", heard, opened), id!);
+room.onRoom(view => { if (view.status === "playing") play(room.session); });
+room.enter();
+room.choose({ colour: "red" });
+room.ready();
+```
+
+## A direct game
+
+```ts
+import { BrowserHost, DirectGames, freshCode, freshKey, GuestLine, inviteLink, trysteroNetwork } from "lobbykit/direct";
+
+const network = trysteroNetwork({ appId: "mygame/direct", iceServers: await server.iceServers() ?? undefined });
+const games = new DirectGames(browserTexts(), Date.now, "mygame.direct.");
+
+// The creator: the room lives in their browser.
+const game = BrowserHost.newGame(rules, freshCode(), "Anna", freshKey(), "mygame@1");
+games.keep(game);
+const host = new BrowserHost(game, network, games, rules);
+const room = new Room(host.door, game.code);
+room.enter();
+host.start();
+share(inviteLink(location.href, game.code));
+
+// The friend: by the code.
+const theirs = new Room((heard, opened) => new GuestLine(code, { t: "hello", name: "Ben", key: freshKey(), build: "mygame@1", join: true }, network, realTime, heard, opened), code);
+theirs.enter();
+```
+
+The browsers are introduced over public Nostr relays, encrypted with a key drawn from the code, and then talk on WebRTC data channels; no
+game data touches a relay. The unreliable lane is a data channel of lobbykit's own on Trystero's peer connection (`negotiated`, unordered,
+no retransmits). `unreliable: false` opens none, and then everything goes on the reliable lane.
+
+When the creator's browser goes, the game waits for it; when the creator leaves for good, the game ends. A room's host is a field of the
+session (`host`), not a constant, so moving the host to another seat (host migration) can be added later without changing the API.
+
+**TURN** is optional and off by default. Two browsers that are both behind strict networks need a relay. If the Worker holds
+`TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (a Cloudflare Realtime TURN key, kept as secrets), `/api/turn` mints credentials that last a few
+hours. The page passes them on as `iceServers`. The key itself never reaches the page.
+
+## Rules
+
+A room's rules (`RoomRules`) are a value: how many `seats` it has, the steps of the game's own between Ready and playing (`phases`), how a
+choice is read (`choice`), what getting Ready carries (`ready`), what to do once all are Ready (`allReady`) and with each message of the
+game's own (`heard`), the fields of the game's own shown for a seat, a room and a listing, and whether players' messages are relayed
+(`relay`). The rules are written once and run wherever the room is kept: the Durable Object, the creator's browser, or memory in tests.
+A lockstep game's commit-reveal seed and answer log are rules of this kind, for example.
+
+## The session
+
+```ts
+session.you;        // the seat played here, or null when watching
+session.host;       // the host's seat (0)
+session.transport.send({ t: "input", keys }, { lane: "unreliable" });
+session.transport.send({ t: "died", who: 2 });        // reliable, to everybody else
+session.transport.send({ t: "welcome" }, { to: 1 });  // to one seat
+session.transport.onMessage((message, from) => { /* from: a seat, or "room" */ });
+session.transport.unreliable;  // false over the server's WebSocket: the unreliable lane goes reliably there
+```
+
+## The default screens
+
+```html
+<script type="module">
+  import { Lobby, ServerClient /* … */ } from "./vendor/lobbykit/lobbykit.js";
+  import { defineScreens } from "./vendor/lobbykit/lobbykit-ui.js";
+  defineScreens();
+  const screen = document.querySelector("lk-lobby");
+  screen.lobby = lobby;
+  screen.build = "mygame@1";
+  screen.texts = { create: "Utwórz grę", join: host => `Dołącz do gry ${host}` };
+  screen.addEventListener("lk-enter", event => enter(event.detail.id, event.detail.entering));
+</script>
+<lk-lobby></lk-lobby>
+```
+
+Each screen is styled by CSS variables (`--lk-font`, `--lk-text`, `--lk-muted`, `--lk-surface`, `--lk-border`, `--lk-accent`,
+`--lk-accent-text`, `--lk-danger`, `--lk-radius` and `--lk-gap`) and by its parts (`::part(button)` and others). Every word a screen shows
+can be replaced through its `texts`.
+
+- `<lk-room>` has a `choice` slot for the game's picker and an `invite` slot. Ready calls `room.ready()` unless the page prevents `lk-ready`.
+- `<lk-invite>` shows a code and a link, or reads a code that is typed in (`lk-join-code`).
+
+To copy the bundles to a page with no build step, use `node_modules/lobbykit/dist/browser/` (all of it, its `chunks/` folder included).
+
+## Tests
+
+```powershell
+npm ci
+npm run check
+```
+
+This type-checks the browser side and the server side separately (their runtimes' types clash) and runs the tests:
+
+- the room's core, in memory;
+- direct games, browsers meeting in memory with both lanes and a lossy unreliable lane;
+- codes and names;
+- the screens, in jsdom;
+- the server in Cloudflare's own runtime, with a stand-in game: two games kept apart, rate limits, the admin's view and TURN minting.
+
+npm 11.5 crashes resolving vitest's optional peers; `.npmrc` sets `legacy-peer-deps` until it is fixed.
+
+## Licence
+
+MIT.

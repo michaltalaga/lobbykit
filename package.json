@@ -1,0 +1,78 @@
+{
+  "name": "lobbykit",
+  "version": "0.1.0",
+  "description": "The multiplayer before and around a web game's match: who you are, a lobby, rooms with seats, choices and Ready, invite codes and rejoin — through a Cloudflare Durable Object relay or browser to browser over WebRTC, with a reliable and an unreliable lane.",
+  "license": "MIT",
+  "author": "michaltalaga",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/michaltalaga/lobbykit.git"
+  },
+  "keywords": [
+    "multiplayer",
+    "lobby",
+    "game",
+    "rooms",
+    "matchmaking",
+    "webrtc",
+    "p2p",
+    "trystero",
+    "cloudflare",
+    "durable-objects",
+    "web-components"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./direct": {
+      "types": "./dist/direct/index.d.ts",
+      "default": "./dist/direct/index.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "default": "./dist/server/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "default": "./dist/ui/index.js"
+    },
+    "./browser/*": "./dist/browser/*",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json && tsc -p tsconfig.server.build.json && node scripts/bundle.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
+    "test": "vitest",
+    "check": "npm run typecheck && vitest run",
+    "prepublishOnly": "npm run check && npm run build"
+  },
+  "dependencies": {
+    "@trystero-p2p/nostr": "0.27.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.0",
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.2.0",
+    "typescript": "~6.0.2",
+    "vitest": "4.1.4",
+    "wrangler": "^4.169.0",
+    "@types/node": "^24.0.0"
+  }
+}

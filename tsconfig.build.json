@@ -1,0 +1,15 @@
+{
+  // What is published, but the server's part: JavaScript and its types, into dist/.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": []
+  },
+  "include": ["src"],
+  "exclude": ["src/server", "src/**/*.test.ts"]
+}
