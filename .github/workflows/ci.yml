@@ -1,0 +1,36 @@
+name: CI
+
+# Every pull request and every push to main: lobbykit type-checked (the browser side and the server side apart), its tests run (the room's
+# core, direct games, the screens in jsdom, the server in Cloudflare's own runtime, and the release's version script), then built and packed
+# as npm would publish it. The end of a run on main starts the release (release.yml), which publishes what changed once this has passed.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push cancels the run of the one before it, which loses nothing: the newer run checks all of it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check, build and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      # What npm would publish: the files and their sizes, in the run's log.
+      - run: npm pack --dry-run
