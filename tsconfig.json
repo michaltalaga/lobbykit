@@ -1,0 +1,12 @@
+{
+  // Everything that runs in a browser (and in Node, in the tests): the client, the room, direct games, the test helpers and the UI.
+  // The server's part runs on Cloudflare and is checked on its own (tsconfig.server.json): its runtime's types and the browser's clash.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src", "test", "vitest.config.ts"],
+  "exclude": ["src/server", "test/server"]
+}
