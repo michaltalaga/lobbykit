@@ -167,9 +167,38 @@ This type-checks the browser side and the server side separately (their runtimes
 - direct games, browsers meeting in memory with both lanes and a lossy unreliable lane;
 - codes and names;
 - the screens, in jsdom;
-- the server in Cloudflare's own runtime, with a stand-in game: two games kept apart, rate limits, the admin's view and TURN minting.
+- the server in Cloudflare's own runtime, with a stand-in game: two games kept apart, rate limits, the admin's view and TURN minting;
+- the release's version script (`scripts/ci/`).
 
 npm 11.5 crashes resolving vitest's optional peers; `.npmrc` sets `legacy-peer-deps` until it is fixed.
+
+CI (`.github/workflows/ci.yml`) runs the same check on every pull request and every push to `main`, then builds and packs the package.
+What passes on `main` goes to the branch `live` (below).
+
+## Releasing
+
+There are two branches. Work goes into `main`; `live` holds what has passed CI on `main`, and is what gets released. Every move of `live`
+releases what changed of what lobbykit ships, and nothing is done by hand.
+
+- **`live`.** When CI passes on a push to `main`, its last job moves `live` to that commit: forwards only, never by force (the first run
+  makes the branch). If `live` holds commits that `main` doesn't, it fails and says so: bring them into `main`, or move `live` back by hand.
+  Nothing else should push to `live`; a rule that only GitHub Actions may push to it, and never by force, keeps it so.
+- **When.** The end of CI's run on `main` starts `release.yml` (by hand: Actions → Release → Run workflow, on `live`). It releases what
+  `live` holds, once CI has passed on it, if anything shipped changed since the last
+  release (`scripts/ci/versions.mjs`): the sources, the build's scripts and configuration, `package.json` and its lock file, this README,
+  the licence or `version.txt`. A change to the tests, CI or the type-checking alone releases nothing.
+- **As which version.** The two numbers in `version.txt` and the next patch after the last release: `0.1` gives 0.1.1, then 0.1.2, and so on.
+  A change that breaks lobbykit's users raises those numbers in the same commit (`0.1` to `0.2` before 1.0, `1.4` to `2.0` after), and is
+  released as `0.2.0`. The repository's `package.json` says 0.0.0; the release sets the version for its build alone.
+- **How.** The release tags the commit `v1.2.3` before anything is published, so a version is never two commits, then builds the package and
+  publishes it with provenance. A failed job can be run again on its own; a version npm has already is skipped. Tags `v…` are the release's
+  to make: one pushed by hand would count as a release.
+- **Publishing is trusted.** npm takes GitHub's word for the repository and the workflow, so CI holds no npm token. Set up once on
+  npmjs.com, in the package's Settings:
+  1. Trusted publishing → GitHub Actions: organization or user `michaltalaga`, repository `lobbykit`, workflow filename `release.yml`,
+     environment name empty, and `npm publish` ticked among the allowed actions (without it a trusted publisher may only
+     `npm stage publish`). A new trusted publisher expires unless it publishes within 2 days.
+  2. Once a release has gone through: Publishing access → Require two-factor authentication and disallow tokens.
 
 ## Licence
 

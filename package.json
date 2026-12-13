@@ -1,6 +1,6 @@
 {
   "name": "lobbykit",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "The multiplayer before and around a web game's match: who you are, a lobby, rooms with seats, choices and Ready, invite codes and rejoin — through a Cloudflare Durable Object relay or browser to browser over WebRTC, with a reliable and an unreliable lane.",
   "license": "MIT",
   "author": "michaltalaga",
@@ -59,7 +59,7 @@
     "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json && tsc -p tsconfig.server.build.json && node scripts/bundle.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
     "test": "vitest",
-    "check": "npm run typecheck && vitest run",
+    "check": "npm run typecheck && vitest run && node --test scripts/ci/*.test.mjs",
     "prepublishOnly": "npm run check && npm run build"
   },
   "dependencies": {
